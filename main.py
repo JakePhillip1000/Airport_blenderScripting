@@ -1,3 +1,4 @@
+import bpy
 from createJetway import Jetway
 from clearObject import ClearScene
 
@@ -14,6 +15,15 @@ class Main:
 
     def MainFunction(this):
         ClearScene() #### start with clear the scene
+
+        #### Toon shading uses Eevee. Show it in the viewport when the task opens.
+        scene = bpy.context.scene
+        scene.render.engine = "BLENDER_EEVEE"
+        scene.view_settings.view_transform = "Standard"
+        for screen in bpy.data.screens:
+            for area in screen.areas:
+                if (area.type == "VIEW_3D"):
+                    area.spaces.active.shading.type = "MATERIAL"
 
         gangwayLength = 10 #### the one connected to terminal
         jetwayOut = 30  #### Extra reach toward the aircraft, in meters

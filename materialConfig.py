@@ -146,3 +146,35 @@ class TransparentMaterial(MatConfigure):
     def __init__(this, name, color=(1, 1, 1), alpha=1.0):
         super().__init__(name, color, alpha)
         this.CreateShader("ShaderNodeBsdfTransparent", "Transparent BSDF")
+
+##### This one is the implementation of BSDF material output... 
+##### Implementing toon shader (mostly look like anime style)
+class ToonMaterial(MatConfigure):
+    def __init__(this, name, color=(1, 1, 1), alpha=1.0):
+        super().__init__(name, color, alpha)
+        
+        diffuse = this.nodes.new("ShaderNodeBsdfDiffuse")
+        diffuse.location = (-700, 0)
+        diffuse.inputs["Color"].default_value = (1, 1, 1, 1)
+
+        lightColor = this.nodes.new("ShaderNodeShaderToRGB")
+        lightColor.location = (-480, 0)
+        this.links.new(diffuse.outputs["BSDF"], lightColor.inputs["Shader"])
+
+        ramp = this.nodes.new("ShaderNodeValToRGB")
+        ramp.label = "Shadow, Midtone, Light"
+        ramp.location = (-260, 0)
+        this.ramp = ramp.color_ramp
+        this.ramp.interpolation = "CONSTANT"
+        this.ramp.elements[1].position = 0.60
+        this.ramp.elements.new(0.30)
+        this.links.new(lightColor.outputs["Color"], ramp.inputs["Fac"])
+
+        this.CreateShader("ShaderNodeEmission", "Toon Color")
+        this.links.new(ramp.outputs["Color"], this.shader.inputs["Color"])
+
+    def SetColor(this, color):
+        super().SetColor(color)
+        red, green, blue = color
+        for index, shade in enumerate((0.28, 0.65, 1.0)):
+            this.ramp.elements[index].color = (red * shade, green * shade, blue * shade, 1.0)

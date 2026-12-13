@@ -3,7 +3,7 @@ import bmesh # pyright: ignore[reportMissingModuleSource]
 import math
 from mathutils import Vector
 
-from materialConfig import PrincipledMaterial, GlassMaterial, Emission
+from materialConfig import ToonMaterial
 
 class MeshGenerator:
     @staticmethod
@@ -107,28 +107,28 @@ class MeshGenerator:
 class JetwayMaterials:
     def __init__(this):
         #### Main metal structure
-        this.metal = PrincipledMaterial("Jetway_Metal", color=(0.19, 0.22, 0.25), metallic=0.75, roughness=0.35)
+        this.metal = ToonMaterial("Jetway_Metal", color=(0.22, 0.28, 0.36))
 
         #### Roof and floor exterior
-        this.roofAndFloow = PrincipledMaterial("Jetway_Shell", color=(0.35, 0.38, 0.41), metallic=0.5, roughness=0.4)
+        this.roofAndFloow = ToonMaterial("Jetway_Shell", color=(0.58, 0.66, 0.74))
 
         #### Blue-green glass panels
-        this.glass = GlassMaterial("Jetway_Glass", color=(0.42, 0.72, 0.80), alpha=1.0, roughness=0.08, ior=1.45)
+        this.glass = ToonMaterial("Jetway_Glass", color=(0.12, 0.55, 0.68), alpha=0.86)
 
         #### The canopy (the one connected to the airplane)
-        this.canopy = PrincipledMaterial("Jetway_Canopy", color=(0.035, 0.04, 0.045), roughness=0.95)
+        this.canopy = ToonMaterial("Jetway_Canopy", color=(0.065, 0.085, 0.13))
 
         #### Yellow hydraulic assembly
-        this.yellow = PrincipledMaterial("Jetway_Hydraulic_Yellow", color=(0.65, 0.48, 0.025), metallic=0.25, roughness=0.45)
+        this.yellow = ToonMaterial("Jetway_Hydraulic_Yellow", color=(1.0, 0.68, 0.045))
         #### Hydraulic piston
-        this.chrome = PrincipledMaterial("Jetway_Chrome", color=(0.65, 0.68, 0.72), metallic=1.0, roughness=0.15)
-        this.rubber = PrincipledMaterial("Jetway_Rubber", color=(0.025, 0.025, 0.025), roughness=0.9)
+        this.chrome = ToonMaterial("Jetway_Chrome", color=(0.74, 0.81, 0.88))
+        this.rubber = ToonMaterial("Jetway_Rubber", color=(0.035, 0.044, 0.06))
         
         #### Floor inside the jetway
-        this.floor = PrincipledMaterial("Jetway_Floor", color=(0.23, 0.24, 0.25), roughness=0.85)
+        this.floor = ToonMaterial("Jetway_Floor", color=(0.26, 0.30, 0.35))
 
         #### Interior lighting
-        this.light = Emission("Jetway_Light", color=(0.85, 0.93, 1.0), strength=3.0)
+        this.light = ToonMaterial("Jetway_Light", color=(0.85, 0.93, 1.0))
 
 ####### This class will include all the jetway structure and the components
 class Jetway:
