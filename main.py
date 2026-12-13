@@ -21,6 +21,7 @@ class Main:
         this.jetway = Jetway(gangwayLength=gangwayLength)
         this.jetway.CreateJetway(jetwayOut=jetwayOut)
         this.jetway.SetPitchAngle(0)
+        this.jetway.SetCanopyAngle(20)
 
 if __name__ == "__main__":
     mainFunc = Main()
