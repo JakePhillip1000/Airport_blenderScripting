@@ -1,0 +1,12 @@
+// Initially, py 3.15 is being run as default, so I re-set this again
+// therefore, I make the python 3.13 version run since 3.15 doesn't support bpy
+{
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "python.defaultInterpreterPath": "C:/Users/ASUS/AppData/Local/Python/pythoncore-3.13-64/python.exe",
+    "python.analysis.extraPaths": [
+        "./.vscode/blender-stubs"
+    ],
+    "code-runner.executorMap": {
+        "python": "py -3.13 -u"
+    }
+}

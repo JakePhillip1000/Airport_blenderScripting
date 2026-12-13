@@ -1,0 +1,21 @@
+// Inside this file, the program will run on main.py
+// INside this file, tis will open the blender file (as I write inside workspace)
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Blender: Run Homework 1",
+            "type": "process",
+            "command": "D:/FilesProgram/BlenderApp/blender.exe",
+            "args": [
+                "${workspaceFolder}/../Airport_and_city.blend",
+                "--python-exit-code", "1",
+                "--python-expr", "import runpy, sys; sys.path.insert(0, '.'); runpy.run_path('main.py', run_name='__main__')"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        }
+    ]
+}
