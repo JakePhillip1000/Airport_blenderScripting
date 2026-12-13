@@ -1,6 +1,7 @@
 import bpy
 import bmesh # pyright: ignore[reportMissingModuleSource] 
 import math
+from mathutils import Vector
 
 from materialConfig import PrincipledMaterial, GlassMaterial, Emission
 
@@ -59,14 +60,17 @@ class MeshGenerator:
 
     @staticmethod
     def CreateCylinderMesh(name, segments=32, radius=0.5, height=1.0):
-        bm = bmesh.new()
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=radius, radius2=radius, depth=height)
-        mesh = bpy.data.meshes.new(name)
-        bm.to_mesh(mesh)
-        bm.free()
-        mesh.update()
+        vertices = []
+        for z in (-height / 2, height / 2):
+            for i in range(segments):
+                angle = 2 * math.pi * i / segments
+                vertices.append((radius * math.cos(angle), radius * math.sin(angle), z))
 
-        return mesh
+        faces = [list(reversed(range(segments))), list(range(segments, 2 * segments))]
+        for i in range(segments):
+            nextIndex = (i + 1) % segments
+            faces.append((i, nextIndex, nextIndex + segments, i + segments))
+        return MeshGenerator.CreateMesh(name, vertices, faces)
 
     @staticmethod
     def CreatePlaneMesh(name, size=1.0):
@@ -78,6 +82,27 @@ class MeshGenerator:
         mesh.update()
 
         return mesh
+
+    @staticmethod 
+    def CreateCurvedWallMesh(name, radius, height, startAngle, endAngle, segments=32):
+        vertices = []
+        faces= []
+
+        for i in range(segments + 1):
+            angle = startAngle + (endAngle - startAngle) * i / segments
+            angle = math.radians(angle)
+
+            x = radius * math.cos(angle)
+            y = radius * math.sin(angle)
+
+            vertices.append((x, y, 0))
+            vertices.append((x, y, height))
+
+        for i in range(segments):
+            index = i * 2
+            faces.append((index, index+2, index+3, index+1))
+
+        return MeshGenerator.CreateMesh(name, vertices, faces)
 
 class JetwayMaterials:
     def __init__(this):
@@ -97,6 +122,7 @@ class JetwayMaterials:
         this.yellow = PrincipledMaterial("Jetway_Hydraulic_Yellow", color=(0.65, 0.48, 0.025), metallic=0.25, roughness=0.45)
         #### Hydraulic piston
         this.chrome = PrincipledMaterial("Jetway_Chrome", color=(0.65, 0.68, 0.72), metallic=1.0, roughness=0.15)
+        this.rubber = PrincipledMaterial("Jetway_Rubber", color=(0.025, 0.025, 0.025), roughness=0.9)
         
         #### Floor inside the jetway
         this.floor = PrincipledMaterial("Jetway_Floor", color=(0.23, 0.24, 0.25), roughness=0.85)
@@ -107,7 +133,7 @@ class JetwayMaterials:
 ####### This class will include all the jetway structure and the components
 class Jetway:
     def __init__(this, name="Jetway", location=(0, 0, 0), gangwayLength=1, extension=5.0,
-                 tunnelWidth=3.0, tunnelHeight=2.8, floorHeight=4.5, panelLength=2.0, JetwayLength=12.0):
+                 tunnelWidth=3.0, tunnelHeight=2.8, floorHeight=4.5, panelLength=2.0):
         this.name = name
         this.gangwayLength = gangwayLength
         this.tunnelWidth = tunnelWidth
@@ -115,16 +141,13 @@ class Jetway:
         this.floorHeight = floorHeight
         this.panelLength = panelLength
 
-        if JetwayLength < 0.5:
-            print("Jetway length too short")
-        this.JetwayLength = JetwayLength
-
         if (tunnelWidth < 1.0 or tunnelHeight < 1.0 or panelLength < 0.5):
-            print("Too low height, width and length")
+            raise ValueError("Tunnel width and height must be at least 1 meter, and panel length at least 0.5 meters.")
         if (gangwayLength < 0.5):
-            print("Ganagway is too short")
+            raise ValueError("Gangway length must be at least 0.5 meters.")
 
         this.extension = extension
+        this.pitchAngle = 0.0
         this.gangway = None
         this.innerTunnelSlider = None
 
@@ -134,17 +157,23 @@ class Jetway:
         ##### Create the rotunda and bogie
         this.rotundaPivot = None
         this.bogie = None
-        this.rotundaRadius = this.tunnelWidth / 2 + 0.35
-        this.bogiePosition = this.JetwayLength * 0.8
-        this.wheelRadius = 0.4
-        this.wheelWidth = 0.3
+        this.canopyPivot = None
+        this.ladder = None
+        this.rotundaRadius = this.tunnelWidth / 2 + 0.8
+        this.wheelRadius = 0.6
+        this.chassisHeight = 0.35
+        this.columnStart = this.wheelRadius * 2 + this.chassisHeight
+        this.minimumSupportHeight = this.columnStart + 0.385
+        if (floorHeight < this.minimumSupportHeight):
+            raise ValueError("Floor height is too low to fit the bogie.")
+        this.wheelWidth = 0.4
         
         ###### Create reusable mesh (call from the MeshGenerator class for the cubd creation)
         this.cubeMesh = MeshGenerator.CreateCubeMesh(f"{name}_SharedCube")
         this.cubeMesh.materials.append(this.materials.metal.GetMaterials())
 
         ####### Create reusable cuylinder mesh call from MeshGenerator
-        this.cylinderMesh = MeshGenerator.CreateCylinderMesh(f"{name}_SharedCylineder")
+        this.cylinderMesh = MeshGenerator.CreateCylinderMesh(f"{name}_SharedCylinder")
         this.cylinderMesh.materials.append(this.materials.metal.GetMaterials())
 
         ##### the collection of objects
@@ -199,7 +228,12 @@ class Jetway:
     ######### This function create entire jetway
     def CreateJetway(this, jetwayOut=None):
         this.CreateGangWay()
-        return this.CreateJetbridge(jetwayOut)
+        pitchPivot = this.CreateJetbridge(jetwayOut)
+        this.CreateRotunda()
+        this.CreateBogie()
+        this.CreateCanopy()
+        this.CreateLadder()
+        return pitchPivot
 
     ####### Gangway has fixed size, width and height
     #### This is the part that connect with the terminal
@@ -210,6 +244,18 @@ class Jetway:
         this.gangway = this.CreateEmpty("Terminal_connector", this.rootObject, (0,0, this.floorHeight))
         this.CreateTunnelSection("Gangway", this.gangway, this.gangwayLength, this.tunnelWidth, 0, this.tunnelHeight)
 
+        #### Mark the end of the fixed gangway where it meets the moving bridge.
+        frameDepth = 0.18
+        frameX = this.gangwayLength - frameDepth / 2
+        frameHeight = this.tunnelHeight / 2
+        shell = this.materials.roofAndFloow
+        for side in (-1, 1):
+            frameY = side * (this.tunnelWidth / 2 - 0.07)
+            this.CreateBox("Gangway_End_Post", this.gangway, (frameX, frameY, frameHeight),
+                           (frameDepth, 0.14, this.tunnelHeight), shell)
+        this.CreateBox("Gangway_End_Header", this.gangway, (frameX, 0, this.tunnelHeight - 0.07),
+                       (frameDepth, this.tunnelWidth, 0.14), shell)
+
         return this.gangway
 
     def CreateJetbridge(this, extension=None):
@@ -217,31 +263,96 @@ class Jetway:
             extension = this.extension
 
         if (this.innerTunnelSlider is None):
-            this.tunnelPitchPivot = this.CreateEmpty("Tunnel_pitchPivot", this.rootObject, (this.gangwayLength, 0, this.floorHeight))
-            this.outerTunnel = this.CreateEmpty("Outer_tunnel", this.tunnelPitchPivot)
-            this.CreateTunnelSection("Outer", this.outerTunnel, this.JetwayLength, this.tunnelWidth, 0, this.tunnelHeight)
-            this.innerTunnelSlider = this.CreateEmpty("InnerTunnelSlider", this.outerTunnel)
+            this.bridgeSectionLength = 12.0
+            this.bridgeYawPivot = this.CreateEmpty(
+                "Bridge_Yaw_Pivot", this.rootObject, (this.gangwayLength, 0, this.floorHeight)
+            )
 
-            clearance = 0.22 ###### space between inner and outer tunnel
-            this.CreateTunnelSection("Inner", this.innerTunnelSlider, this.JetwayLength, this.tunnelWidth - clearance * 2, clearance, this.tunnelHeight - clearance)
+            this.tunnelPitchPivot = this.CreateEmpty("Tunnel_pitchPivot", this.bridgeYawPivot)
+            this.outerTunnel = this.CreateEmpty("Outer_tunnel", this.tunnelPitchPivot)
+            this.CreateTunnelSection("Outer", this.outerTunnel, this.bridgeSectionLength, this.tunnelWidth, 0, this.tunnelHeight)
+            this.innerTunnelSlider = this.CreateEmpty("InnerTunnelSlider", this.outerTunnel)
+            this.innerTunnelGeometry = this.CreateEmpty("Inner_Tunnel_Geometry", this.innerTunnelSlider)
+            this.innerTunnelLength = 0.0
 
         this.SetExtension(extension)
         return this.tunnelPitchPivot
 
     ###### This function use for adjusting length of the jetbridge
     def SetExtension(this, extension):
-        this.extension = max(0.0, min(extension, this.JetwayLength))
+        this.extension = max(0.0, extension)
         if (this.innerTunnelSlider is not None):
-            this.innerTunnelSlider.location.x = this.extension
+            #### Keep two meters inside the outer tunnel and add any extra reach at the aircraft end.
+            slide = min(this.extension, this.bridgeSectionLength - 2.0)
+            extraLength = this.extension - slide
+            this.innerTunnelSlider.location.x = slide
+            this.BuildInnerTunnel(this.bridgeSectionLength + extraLength)
+            if (this.canopyPivot is not None):
+                this.canopyPivot.location.x = this.innerTunnelLength
             this.rootObject["Extension"] = this.extension
+            this.SetPitchAngle(this.pitchAngle)
+
+    def BuildInnerTunnel(this, length): ####This function build the jetway (the one connected to airplane)
+        if (length == this.innerTunnelLength):
+            return
+        
+        for obj in this.innerTunnelGeometry.children_recursive:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+        clearance = 0.22
+        innerWidth = this.tunnelWidth - clearance * 2
+        innerRoof = this.tunnelHeight - clearance
+        this.CreateTunnelSection("Inner", this.innerTunnelGeometry, length, innerWidth, clearance, innerRoof)
+        this.innerTunnelLength = length
 
     ###### Jetway can have pitching angle from low to high
     def SetPitchAngle(this, angle):
+        this.pitchAngle = angle
         if (this.innerTunnelSlider is None):
             return
 
-        angle = max(-10, min(angle, 15))
+        #### Limit downward pitch so the supports still fit above the chassis.
+        supportDistance = this.bridgeSectionLength + this.extension * 0.55
+        maxDrop = (this.floorHeight - this.minimumSupportHeight) / supportDistance
+        minAngle = -math.degrees(math.asin(min(1.0, maxDrop)))
+        angle = max(-10, minAngle, min(angle, 15))
         this.tunnelPitchPivot.rotation_euler.y = math.radians(-angle)
+        this.UpdateSupports()
+        if (this.ladder is not None):
+            this.CreateLadder()
+
+    ##### this function will update height, of the bogie and rotunda when the jetway elevated
+    def UpdateSupports(this):
+        rotation = this.tunnelPitchPivot.rotation_euler.to_matrix()
+
+        if (this.rotundaPivot is not None):
+            contact = rotation @ Vector((this.bridgeSectionLength, 0, -0.21))
+            height = this.floorHeight + contact.z
+            this.rotundaBase.location.x = contact.x
+            this.rotundaColumn.scale.z = height - 0.15
+            this.rotundaColumn.location.z = this.rotundaColumn.scale.z / 2
+            this.rotundaTop.location.z = height - this.rotundaTop.scale.z / 2
+
+        if (this.bogie is not None):
+            distance = this.bridgeSectionLength + this.extension * 0.55
+            floorUnderside = 0.06
+            if (this.extension == 0):
+                floorUnderside = -0.16
+
+            beamCenter = rotation @ Vector((distance, 0, floorUnderside - 0.125))
+            beamHeight = this.floorHeight + beamCenter.z
+            this.bogie.location.x = beamCenter.x
+            this.supportBeam.location.z = beamHeight
+            this.supportBeam.rotation_euler.y = this.tunnelPitchPivot.rotation_euler.y
+
+            columnHeight = beamHeight - this.columnStart
+            for piston in this.hydraulicPistons:
+                piston.scale.z = columnHeight
+                piston.location.z = this.columnStart + columnHeight / 2
+            
+            for cylinder in this.hydraulicCylinders:
+                cylinder.scale.z = min(1.2, columnHeight)
+                cylinder.location.z = this.columnStart + cylinder.scale.z / 2
 
     ########## This function create the structure of the tunnel
     def CreateTunnelSection(this, name, parent, length, width, floor, roof):
@@ -284,7 +395,7 @@ class Jetway:
             #### creating the metal posts
             for i in range(panelCount + 1):
                 x = i * panelWidth
-                x = max(0.005, min(x, length - 0.05))
+                x = max(0.05, min(x, length - 0.05))
                 this.CreateBox(f"{name}_posts", metalFrames, (x, frameY, centerHeight), (0.10, 0.11, glassHeight), metal)
 
             ##### The glass panels
@@ -304,7 +415,215 @@ class Jetway:
         bar2.rotation_euler.y = -angle
 
     ###### for this one, I will create the wheel bogie with elevation system
+    def CreateBogie(this):
+        if (this.bogie is not None):
+            return this.bogie
 
+        metal = this.materials.metal
+        chrome = this.materials.chrome
+        yellow = this.materials.yellow
+        rubber = this.materials.rubber
+        wheelRadius = this.wheelRadius
+        wheelWidth = this.wheelWidth
 
+        #### Place the bogie under the exposed part of the inner tunnel.
+        this.CreateJetbridge()
+        distance = this.bridgeSectionLength + this.extension * 0.55
+        this.bogie = this.CreateEmpty("Hydraulic_Support_Rig", this.bridgeYawPivot, (distance, 0, -this.floorHeight))
+        this.wheelBogie = this.CreateEmpty("Wheel_Bogie", this.bogie)
 
-    #### This function create the rotunda
+        chassisLength = 1.8
+        chassisWidth = this.tunnelWidth + 0.6
+        chassisHeight = this.chassisHeight
+        chassisZ = wheelRadius * 2 + chassisHeight / 2
+
+        #### Creating the chasis
+        this.CreateBox("BogieChasis", this.wheelBogie, (0,0, chassisZ), (chassisLength, chassisWidth, chassisHeight), yellow)
+
+        ###### Create wheels on two sides
+        for side in [-1, 1]:
+            wheelY = side * chassisWidth / 2
+            wheelLocation = (0, wheelY, wheelRadius)
+            wheel = this.CreateCylinder("Bogie_Wheel", this.wheelBogie, wheelLocation, wheelRadius, wheelWidth, rubber)
+
+            ###### Rotate cylinder to become a wheel
+            wheel.rotation_euler.x = math.radians(90)
+
+            hub = this.CreateCylinder("Wheel_Hub", this.wheelBogie, wheelLocation, wheelRadius * 0.45, wheelWidth + 0.06, chrome)
+            hub.rotation_euler.x = math.radians(90)
+
+        ###### Create lifting system
+        this.liftingColumn = this.CreateEmpty(
+            "Lifting_Column",
+            this.bogie
+        )
+
+        ###### Height of the lifting system
+        beamHeight = this.floorHeight + 0.06 - 0.125
+        columnHeight = beamHeight - this.columnStart
+
+        ###### Store hydraulic pistons for pitch adjustment
+        this.hydraulicPistons = []
+        this.hydraulicCylinders = []
+
+        ###### Create twon lifting col
+        for side in [-1, 1]:
+            columnY = side * (this.tunnelWidth / 2 - 0.2)
+
+            ###### Outer hydraulic cylinder
+            cylinder = this.CreateCylinder(
+                "HydraulicCylinder", this.liftingColumn, (0, columnY, this.columnStart + 0.6),0.22,
+                1.2, metal
+            )
+            this.hydraulicCylinders.append(cylinder)
+
+            ###### Chrome piston
+            piston = this.CreateCylinder("Hydraulic_Piston", this.liftingColumn, (0, columnY,
+                this.columnStart + columnHeight / 2), 0.14, columnHeight, chrome
+            )
+
+            this.hydraulicPistons.append(piston)
+
+        ###### Crossbeam supporting the tunnel
+        this.supportBeam = this.CreateBox("BogieSupport", this.liftingColumn,
+            (0, 0, beamHeight), (0.65, this.tunnelWidth + 0.3, 0.25), metal
+        )
+
+        this.UpdateSupports()
+        return this.bogie
+
+    #### This function create rotunda, the connector between gangway and jetway
+    def CreateRotunda(this):
+        if (this.rotundaPivot is not None):
+            return this.rotundaPivot
+
+        radius = this.rotundaRadius
+        height = this.tunnelHeight
+        floorHeight = this.floorHeight
+        metal = this.materials.metal
+        shell = this.materials.roofAndFloow
+
+        ##### Place the rotunda at the outer tunnel exit.
+        this.CreateJetbridge()
+        this.rotundaPivot = this.CreateEmpty("Rotunda_Pivot", this.outerTunnel, (this.bridgeSectionLength, 0, 0))
+        rotundaBase = this.CreateEmpty("Rotunda_Base", this.bridgeYawPivot, (this.bridgeSectionLength, 0, -floorHeight))
+        this.rotundaBase = rotundaBase
+        this.CreateCylinder("RotundaF", rotundaBase, (0, 0, 0.15), 0.95, 0.5, shell)
+        this.rotundaColumn = this.CreateCylinder("RotundaCol", rotundaBase, (0,0, floorHeight/2), 0.55, floorHeight, metal)
+        this.rotundaTop = this.CreateCylinder("Rotunda_Upper", rotundaBase, (0,0, floorHeight - 0.35), 0.85, 0.5, shell)
+        this.CreateCylinder("RotundaFloor", this.rotundaPivot, (0, 0, -0.11), radius, 0.2, this.materials.floor)
+        this.CreateCylinder("Rotunda_Roof", this.rotundaPivot, (0, 0, height), radius, 0.18, shell)
+
+        openingAngle = math.degrees(math.asin(this.tunnelWidth / (2 * radius)))
+        wallAngles = [
+            [openingAngle, 180 - openingAngle],
+            [180 + openingAngle, 360 - openingAngle]
+        ]
+
+        for i in range(2):
+            #### Create the rotunda wall mesh
+            startAngle, endAngle = wallAngles[i]
+            wallMesh = MeshGenerator.CreateCurvedWallMesh(f"RotundaWallMesh_{i}", radius, height, startAngle, endAngle)
+            wall = bpy.data.objects.new(f"RotundaWall_{i}", wallMesh)
+
+            this.collection.objects.link(wall)
+            wall.parent = this.rotundaPivot
+            shell.Assign(wall)
+
+            ### add solidify to the wall
+            modifier = wall.modifiers.new(name="wallThickness", type="SOLIDIFY")
+            modifier.thickness = 0.08
+
+        this.UpdateSupports()
+        return this.rotundaPivot
+
+    def CreateCanopy(this):
+        if (this.canopyPivot is not None):
+            return this.canopyPivot
+
+        this.CreateJetbridge()
+        height = this.tunnelHeight - 0.44
+        width = this.tunnelWidth - 0.44
+        depth = 1.2
+        metal = this.materials.metal
+        fabric = this.materials.canopy
+
+        #### Create the canopy pivot point
+        this.canopyPivot = this.CreateEmpty("Canopy_Pivot", this.innerTunnelSlider,
+                                           (this.innerTunnelLength, 0, this.tunnelHeight - 0.22))
+        canopy = this.CreateEmpty("Flexible_Canopy", this.canopyPivot)
+        this.CreateBox("Canopy_Top", canopy, (depth / 2, 0, -0.04), (depth, width, 0.08), fabric)
+        this.CreateBox("Canopy_Threshold", canopy, (depth / 2, 0, -height), (depth, width, 0.10), metal)
+
+        for side in (-1, 1):
+            y = side * (width / 2 - 0.04)
+            this.CreateBox("Canopy_Side", canopy, (depth / 2, y, -height / 2), (depth, 0.08, height), fabric)
+
+        for index in range(7):
+            x = 0.06 + index * (depth - 0.12) / 6
+            this.CreateBox("CanopyTop", canopy, (x, 0, 0), (0.08, width + 0.06, 0.08), fabric)
+            
+            for side in (-1, 1):
+                y = side * (width / 2 - 0.02)
+                this.CreateBox("Canopy_Side_Rib", canopy, (x, y, -height / 2), (0.08, 0.10, height), fabric)
+
+        this.dockingPoint = this.CreateEmpty("Docking_Point", canopy, (depth, 0, -height + 0.05))
+        return this.canopyPivot
+
+    def SetCanopyAngle(this, angle):
+        canopyPivot = this.CreateCanopy()
+        canopyPivot.rotation_euler.y = math.radians(max(0, min(angle, 35)))
+
+    def CreateLadder(this):
+        if (this.innerTunnelSlider is None):
+            this.CreateJetbridge()
+        #### Start beside the aircraft end and keep the stair treads level.
+        tipX = this.innerTunnelSlider.location.x + this.innerTunnelLength
+        sideY = (this.tunnelWidth - 0.44) / 2
+        rotation = this.tunnelPitchPivot.rotation_euler.to_matrix()
+        landing = rotation @ Vector((tipX - 0.65, sideY, 0.22))
+        height = this.floorHeight + landing.z
+
+        if (this.ladder is None):
+            this.ladder = this.CreateEmpty("Service_Ladder", this.bridgeYawPivot)
+        this.ladder.location = (landing.x, landing.y, -this.floorHeight)
+
+        if (this.ladder.get("Height") == height):
+            return this.ladder
+        for obj in this.ladder.children:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        this.ladder["Height"] = height
+
+        metal = this.materials.metal
+        width = 0.9
+        landingDepth = 0.85
+        stepCount = max(1, math.ceil(height / 0.20))
+        rise = height / stepCount
+        run = 0.25
+        stairRun = stepCount * run
+        this.CreateBox("Ladder_Landing", this.ladder, (0, landingDepth / 2, height - 0.05),
+                       (width, landingDepth, 0.10), metal)
+
+        for index in range(1, stepCount + 1):
+            y = landingDepth + (index - 0.5) * run
+            z = height - index * rise
+            this.CreateBox("Ladder_Tread", this.ladder, (0, y, z + 0.04), (width, 0.25, 0.08), metal)
+
+        railLength = math.hypot(stairRun, height)
+        railAngle = -math.atan2(height, stairRun)
+        for side in (-1, 1):
+            x = side * width / 2
+            y = landingDepth + stairRun / 2
+            stringer = this.CreateBox("Ladder_Stringer", this.ladder, (x, y, height / 2),
+                                      (0.08, railLength, 0.12), metal)
+            handrail = this.CreateBox("Ladder_Handrail", this.ladder, (x, y, height / 2 + 0.95),
+                                      (0.05, railLength, 0.05), metal)
+            stringer.rotation_euler.x = railAngle
+            handrail.rotation_euler.x = railAngle
+            for fraction in (0, 0.5, 1):
+                postY = landingDepth + stairRun * fraction
+                postZ = height * (1 - fraction) + 0.475
+                this.CreateBox("Ladder_Rail_Post", this.ladder, (x, postY, postZ), (0.05, 0.05, 0.95), metal)
+
+        return this.ladder
+    

@@ -15,13 +15,14 @@ class Main:
     def MainFunction(this):
         ClearScene() #### start with clear the scene
 
-        gangwayLength = 3 #### the one connected to terminal
-        JetwayLength = 25 ### Length of each bridge section
-        jetwayOut = 15  #### How far the inner tunnel slides out, up to JetwayLength
+        gangwayLength = 10 #### the one connected to terminal
+        jetwayOut = 30  #### Extra reach toward the aircraft, in meters
 
-        this.jetway = Jetway(gangwayLength=gangwayLength, JetwayLength=JetwayLength)
+        this.jetway = Jetway(gangwayLength=gangwayLength)
         this.jetway.CreateJetway(jetwayOut=jetwayOut)
+        this.jetway.SetPitchAngle(0)
 
 if __name__ == "__main__":
     mainFunc = Main()
+
     mainFunc.MainFunction()
