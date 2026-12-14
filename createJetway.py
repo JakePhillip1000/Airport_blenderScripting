@@ -3,106 +3,8 @@ import bmesh # pyright: ignore[reportMissingModuleSource]
 import math
 from mathutils import Vector
 
-from materialConfig import ToonMaterial
-
-class MeshGenerator:
-    @staticmethod
-    def CreateMesh(name, vertices, faces):
-        bm = bmesh.new()
-        bmVerts = [bm.verts.new(v) for v in vertices]
-
-        for face in faces:
-            bm.faces.new([bmVerts[i] for i in face])
-
-        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-
-        mesh = bpy.data.meshes.new(name)
-        bm.to_mesh(mesh)
-        bm.free()
-        mesh.update()
-        
-        return mesh
-
-    @staticmethod ##### This one I get it from the lecture 2
-    def CreateCubeMesh(name):
-        vertices = [
-            [-0.5, -0.5, -0.5],
-            [ 0.5, -0.5, -0.5],
-            [ 0.5,  0.5, -0.5],
-            [-0.5,  0.5, -0.5],
-            [-0.5, -0.5,  0.5],
-            [0.5, -0.5,  0.5],
-            [0.5,  0.5,  0.5],
-            [-0.5,  0.5,  0.5]
-        ]
-
-        faces = [
-            [3, 2, 1, 0],
-            [4, 5, 6, 7],
-            [0, 1, 5, 4],
-            [1, 2, 6, 5],
-            [2, 3, 7, 6],
-            [3, 0, 4, 7]
-        ]
-
-        return MeshGenerator.CreateMesh(name, vertices, faces)
-
-    @staticmethod
-    def CreateAjustableCubeMesh(name, size=1.0):
-        bm = bmesh.new()
-        bmesh.ops.create_cube(bm, size=size)
-        mesh = bpy.data.meshes.new(name)
-        bm.to_mesh(mesh)
-        bm.free()
-        mesh.update()
-
-        return mesh
-
-    @staticmethod
-    def CreateCylinderMesh(name, segments=32, radius=0.5, height=1.0):
-        vertices = []
-        for z in (-height / 2, height / 2):
-            for i in range(segments):
-                angle = 2 * math.pi * i / segments
-                vertices.append((radius * math.cos(angle), radius * math.sin(angle), z))
-
-        faces = [list(reversed(range(segments))), list(range(segments, 2 * segments))]
-        for i in range(segments):
-            nextIndex = (i + 1) % segments
-            faces.append((i, nextIndex, nextIndex + segments, i + segments))
-        return MeshGenerator.CreateMesh(name, vertices, faces)
-
-    @staticmethod
-    def CreatePlaneMesh(name, size=1.0):
-        bm = bmesh.new()
-        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=size/2)
-        mesh = bpy.data.meshes.new(name)
-        bm.to_mesh(mesh)
-        bm.free()
-        mesh.update()
-
-        return mesh
-
-    @staticmethod 
-    def CreateCurvedWallMesh(name, radius, height, startAngle, endAngle, segments=32):
-        vertices = []
-        faces= []
-
-        for i in range(segments + 1):
-            angle = startAngle + (endAngle - startAngle) * i / segments
-            angle = math.radians(angle)
-
-            x = radius * math.cos(angle)
-            y = radius * math.sin(angle)
-
-            vertices.append((x, y, 0))
-            vertices.append((x, y, height))
-
-        for i in range(segments):
-            index = i * 2
-            faces.append((index, index+2, index+3, index+1))
-
-        return MeshGenerator.CreateMesh(name, vertices, faces)
+from meshGenerator import MeshGenerator
+from materialConfig import ToonMaterial, MatConfigure, PrincipledMaterial, GlassMaterial, GlossyMaterial, TranslucentMaterial, TransparentMaterial
 
 class JetwayMaterials:
     def __init__(this):
@@ -142,9 +44,9 @@ class Jetway:
         this.panelLength = panelLength
 
         if (tunnelWidth < 1.0 or tunnelHeight < 1.0 or panelLength < 0.5):
-            raise ValueError("Tunnel width and height must be at least 1 meter, and panel length at least 0.5 meters.")
+           print("The tunnel width and height is invalid")
         if (gangwayLength < 0.5):
-            raise ValueError("Gangway length must be at least 0.5 meters.")
+            print("Gangway length is invalid")
 
         this.extension = extension
         this.pitchAngle = 0.0
@@ -165,7 +67,8 @@ class Jetway:
         this.columnStart = this.wheelRadius * 2 + this.chassisHeight
         this.minimumSupportHeight = this.columnStart + 0.385
         if (floorHeight < this.minimumSupportHeight):
-            raise ValueError("Floor height is too low to fit the bogie.")
+            print("Floor height is invalid")
+            
         this.wheelWidth = 0.4
         
         ###### Create reusable mesh (call from the MeshGenerator class for the cubd creation)
@@ -311,13 +214,15 @@ class Jetway:
         if (this.innerTunnelSlider is None):
             return
 
-        #### Limit downward pitch so the supports still fit above the chassis.
+        #### So here, I will try to limit the downward pitch and also make the supporting
+        #### From this one, I write the scratch version and let chatGPT fix this one for me
         supportDistance = this.bridgeSectionLength + this.extension * 0.55
         maxDrop = (this.floorHeight - this.minimumSupportHeight) / supportDistance
         minAngle = -math.degrees(math.asin(min(1.0, maxDrop)))
         angle = max(-10, minAngle, min(angle, 15))
         this.tunnelPitchPivot.rotation_euler.y = math.radians(-angle)
         this.UpdateSupports()
+
         if (this.ladder is not None):
             this.CreateLadder()
 
@@ -538,25 +443,27 @@ class Jetway:
         return this.rotundaPivot
 
     def CreateCanopyMesh(this, name, parent, width, height, depth, rings, material, thickness):
-        #### Each ring goes up one side, across the roof, and down the other side.
+        #### For the profile, I use chatGPT to write this for me
         profile = [(-1, -1, 0.25), (-1, -0.65, 0.34), (-1, -0.30, 0.23), (-1, 0, 0),
                    (1, 0, 0), (1, -0.30, 0.23), (1, -0.65, 0.34), (1, -1, 0.25)]
         vertices = []
         faces = []
 
         for distance, fold in rings:
-            halfWidth = width / 2 + 0.12 * distance + fold
+            flare = 0.12 * distance + fold
+            halfWidth = width / 2 + flare
             for side, level, setback in profile:
                 x = distance * (depth - setback)
                 y = side * halfWidth
-                z = height * level + (1 + level) * (0.12 * distance + fold)
+                z = height * level + (1 + level) * flare
                 vertices.append((x, y, z))
 
         pointsPerRing = len(profile)
         for ring in range(len(rings) - 1):
             for point in range(pointsPerRing - 1):
-                index = ring * pointsPerRing + point
-                faces.append((index, index + 1, index + 1 + pointsPerRing, index + pointsPerRing))
+                current = ring * pointsPerRing + point
+                nextRing = current + pointsPerRing
+                faces.append((current, current + 1, nextRing + 1, nextRing))
 
         mesh = MeshGenerator.CreateMesh(f"{name}_Mesh", vertices, faces)
         obj = bpy.data.objects.new(name, mesh)
@@ -567,26 +474,14 @@ class Jetway:
         solidify.thickness = thickness
         solidify.offset = 0
 
-    def CreateCanopy(this):
-        if (this.canopyPivot is not None):
-            return this.canopyPivot
-
-        this.CreateJetbridge()
-        height = this.tunnelHeight - 0.44
-        width = this.tunnelWidth - 0.44
-        depth = 2.0
-        cabinLength = 2.1
-        cabinWidth = width + 0.30
+    def CreateDockingCabin(this, cabinLength, cabinWidth, height):
         cabinFloor = 0.22
         cabinRoof = cabinFloor + height
-        fabric = this.materials.canopy
         shell = this.materials.roofAndFloow
         metal = this.materials.metal
+        cabin = this.CreateEmpty("Docking_Cabin", this.innerTunnelSlider, (this.innerTunnelLength, 0, 0))
+        windowHeight = height * 0.94
 
-        #### The cabin moves with the inner tunnel. The hood hinges at its front.
-        this.dockingCabin = this.CreateEmpty("Docking_Cabin", this.innerTunnelSlider,
-                                            (this.innerTunnelLength, 0, 0))
-        cabin = this.dockingCabin
         this.CreateBox("Cabin_Floor", cabin, (cabinLength / 2, 0, cabinFloor - 0.08),
                        (cabinLength, cabinWidth, 0.16), this.materials.floor)
         this.CreateBox("Cabin_Roof", cabin, (cabinLength / 2, 0, cabinRoof + 0.08),
@@ -597,38 +492,53 @@ class Jetway:
             for x in (0.06, 1.04, cabinLength - 0.06):
                 this.CreateBox("Cabin_Post", cabin, (x, y, cabinFloor + height / 2), (0.12, 0.10, height), metal)
 
-            #### The aft opening on the stair side is the service entrance.
-            wallStart = 1.04
-            if (side == -1):
-                wallStart = 0.0
-            wallLength = cabinLength - wallStart
-            wallX = wallStart + wallLength / 2
-            windowHeight = height * 0.94
-            this.CreateBox("Cabin_Window", cabin, (wallX, y, cabinFloor + windowHeight / 2),
-                           (wallLength, 0.06, windowHeight), this.materials.glass)
+            #### Leaving place for the stair sides
+            windowStart = 0.0
+            if (side == 1):
+                windowStart = 1.04
+            windowLength = cabinLength - windowStart
+            windowX = windowStart + windowLength / 2
+            this.CreateBox("Cabin_Window", cabin, (windowX, y, cabinFloor + windowHeight / 2),
+                           (windowLength, 0.06, windowHeight), this.materials.glass)
             this.CreateBox("Cabin_Window_Header", cabin, (cabinLength / 2, y, cabinRoof - height * 0.03),
                            (cabinLength, 0.10, height * 0.06), metal)
 
-        ##### The AC unit
+        return cabin
+
+    def CreateCanopy(this):
+        if (this.canopyPivot is not None):
+            return this.canopyPivot
+
+        this.CreateJetbridge()
+        height = this.tunnelHeight - 0.44
+        width = this.tunnelWidth - 0.44
+        depth = 2.0
+        cabinLength = 2.1
+        cabinRoof = 0.22 + height
+        shell = this.materials.roofAndFloow
+
+        this.dockingCabin = this.CreateDockingCabin(cabinLength, width + 0.30, height)
+        cabin = this.dockingCabin
         this.CreateBox("Cabin_AC_Unit", cabin, (-0.55, 0, -0.25), (1.10, 1.10, 0.62), shell)
 
-        #### This is the canopy pivot point
+        #### The canopy hood can rotates from the top 
         this.canopyPivot = this.CreateEmpty("Canopy_Pivot", cabin, (cabinLength, 0, cabinRoof))
         canopy = this.CreateEmpty("Flexible_Canopy", this.canopyPivot)
         rings = [(0.0, 0.0)]
+        ringCount = 18
+        foldsEnd = 0.93
 
-        for index in range(1, 18):
+        for index in range(1, ringCount):
             fold = 0.0
             if (index % 2 == 1):
                 fold = 0.065
-            rings.append((index * 0.93 / 18, fold))
+            rings.append((index * foldsEnd / ringCount, fold))
 
-        rings.append((0.93, 0.0))
-        this.CreateCanopyMesh("Canopy_Bellows", canopy, width, height, depth, rings, fabric, 0.045)
+        rings.append((foldsEnd, 0.0))
+        this.CreateCanopyMesh("Canopy_Bellows", canopy, width, height, depth, rings, this.materials.canopy, 0.045)
 
         rim = [(0.91, 0.025), (1.0, 0.025)]
-        this.CreateCanopyMesh("FrontCanopy", canopy, width, height, depth, rim,
-                              this.materials.roofAndFloow, 0.10)
+        this.CreateCanopyMesh("FrontCanopy", canopy, width, height, depth, rim, shell, 0.10)
         thresholdDepth = depth - 0.25
         this.CreateBox("Canopy_Threshold", canopy, (thresholdDepth / 2, 0, -height - 0.05),
                        (thresholdDepth, width + 0.24, 0.10), this.materials.metal)
@@ -637,12 +547,14 @@ class Jetway:
 
     def SetCanopyAngle(this, angle):
         canopyPivot = this.CreateCanopy()
-        canopyPivot.rotation_euler.y = math.radians(max(0, min(angle, 35)))
+        angle = max(0, min(angle, 35))
+        canopyPivot.rotation_euler.y = math.radians(angle)
 
     def CreateLadder(this):
         if (this.innerTunnelSlider is None):
             this.CreateJetbridge()
-            
+
+        #### Find the height of the service entrance after the bridge tilts.
         width = 0.9
         tipX = this.innerTunnelSlider.location.x + this.innerTunnelLength
         sideY = (this.tunnelWidth - 0.44) / 2
@@ -651,6 +563,7 @@ class Jetway:
         if (this.canopyPivot is not None):
             landingX = tipX + 1.0
             sideY = sideY + 0.15
+
         rotation = this.tunnelPitchPivot.rotation_euler.to_matrix()
         landing = rotation @ Vector((landingX, sideY, 0.22))
         height = this.floorHeight + landing.z
@@ -660,6 +573,7 @@ class Jetway:
         this.ladder.location = (landing.x, landing.y + width / 2, -this.floorHeight)
         this.ladder.rotation_euler.z = math.radians(90)
 
+        #### Reuse the steps when the ladder only changes position.
         if (this.ladder.get("Height") == height):
             return this.ladder
         
@@ -670,32 +584,34 @@ class Jetway:
         metal = this.materials.metal
         landingDepth = 0.85
         stepCount = max(1, math.ceil(height / 0.20))
-        rise = height / stepCount
-        run = 0.25
-        stairRun = stepCount * run
-        this.CreateBox("Ladder_Landing", this.ladder, (0, landingDepth / 2, height - 0.05),
-                       (width, landingDepth, 0.10), metal)
+        stepRise = height / stepCount
+        stepDepth = 0.25
+        stairRun = stepCount * stepDepth
+        this.CreateBox("Ladder_Landing", this.ladder, (0, landingDepth / 2, height - 0.05), (width, landingDepth, 0.10), metal)
 
         for index in range(1, stepCount + 1):
-            y = landingDepth + (index - 0.5) * run
-            z = height - index * rise
-            this.CreateBox("Ladder_Tread", this.ladder, (0, y, z + 0.04), (width, 0.25, 0.08), metal)
+            stepY = landingDepth + (index - 0.5) * stepDepth
+            stepZ = height - index * stepRise
+            this.CreateBox("Ladder_Tread", this.ladder, (0, stepY, stepZ + 0.04), (width, stepDepth, 0.08), metal)
 
+        #### Use the same slope for the stair supports and handrails.
         railLength = math.hypot(stairRun, height)
         railAngle = -math.atan2(height, stairRun)
+        railY = landingDepth + stairRun / 2
+        
         for side in (-1, 1):
-            x = side * width / 2
-            y = landingDepth + stairRun / 2
-            stringer = this.CreateBox("Ladder_Stringer", this.ladder, (x, y, height / 2),
+            railX = side * width / 2
+            stringer = this.CreateBox("Ladder_Stringer", this.ladder, (railX, railY, height / 2),
                                       (0.08, railLength, 0.12), metal)
-            handrail = this.CreateBox("Ladder_Handrail", this.ladder, (x, y, height / 2 + 0.95),
+            handrail = this.CreateBox("Ladder_Handrail", this.ladder, (railX, railY, height / 2 + 0.95),
                                       (0.05, railLength, 0.05), metal)
             stringer.rotation_euler.x = railAngle
             handrail.rotation_euler.x = railAngle
+           
             for fraction in (0, 0.5, 1):
                 postY = landingDepth + stairRun * fraction
                 postZ = height * (1 - fraction) + 0.475
-                this.CreateBox("Ladder_Rail_Post", this.ladder, (x, postY, postZ), (0.05, 0.05, 0.95), metal)
+                this.CreateBox("Ladder_Rail_Post", this.ladder, (railX, postY, postZ), (0.05, 0.05, 0.95), metal)
 
         return this.ladder
     
