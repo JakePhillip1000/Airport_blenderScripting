@@ -150,8 +150,9 @@ class TransparentMaterial(MatConfigure):
 ##### This one is the implementation of BSDF material output... 
 ##### Implementing toon shader (mostly look like anime style)
 class ToonMaterial(MatConfigure):
-    def __init__(this, name, color=(1, 1, 1), alpha=1.0):
+    def __init__(this, name, color=(1, 1, 1), alpha=1.0, shadowColor=None):
         super().__init__(name, color, alpha)
+        this.shadowColor = shadowColor
         
         diffuse = this.nodes.new("ShaderNodeBsdfDiffuse")
         diffuse.location = (-700, 0)
@@ -164,6 +165,8 @@ class ToonMaterial(MatConfigure):
         ramp = this.nodes.new("ShaderNodeValToRGB")
         ramp.label = "Shadow, Midtone, Light"
         ramp.location = (-260, 0)
+
+        ##### This will create the color ramp
         this.ramp = ramp.color_ramp
         this.ramp.interpolation = "CONSTANT"
         this.ramp.elements[1].position = 0.60
@@ -175,6 +178,16 @@ class ToonMaterial(MatConfigure):
 
     def SetColor(this, color):
         super().SetColor(color)
+
         red, green, blue = color
-        for index, shade in enumerate((0.28, 0.65, 1.0)):
-            this.ramp.elements[index].color = (red * shade, green * shade, blue * shade, 1.0)
+
+        #### The element[0] is the shadow, element[1] is the midtone and element[2] is the shade
+        #### This create the toon shading
+        this.ramp.elements[0].color = (red * 0.28, green * 0.28, blue * 0.28, 1.0)
+        this.ramp.elements[1].color = (red * 0.65, green * 0.65, blue * 0.65, 1.0)
+        this.ramp.elements[2].color = (red, green, blue, 1.0)
+        
+        if (this.shadowColor is not None):
+            shadowRed, shadowGreen, shadowBlue = this.shadowColor
+            this.ramp.elements[0].color = (shadowRed, shadowGreen, shadowBlue, 1.0)
+            this.ramp.elements[1].color = ((red + shadowRed) / 2, (green + shadowGreen) / 2, (blue + shadowBlue) / 2, 1.0)

@@ -8,12 +8,20 @@ from materialConfig import ToonMaterial
 
 class AirportMaterials:
     def __init__(this):
-        this.concrete = ToonMaterial("Airport_Concrete", color=(0.58, 0.57, 0.53))
-        this.panel = ToonMaterial("Airport_Panel", color=(0.65, 0.64, 0.60))
-        this.glass = ToonMaterial("AirportGlass", color=(0.12, 0.23, 0.35), alpha=0.86)
-        this.window = ToonMaterial("AirportWindowFrame", color=(0.28, 0.30, 0.32))
-        this.floor = ToonMaterial("AirportFloor", color=(0.45, 0.45, 0.43))
-        this.roof = ToonMaterial("AirportRoof", color=(0.40, 0.41, 0.42))
+        this.concrete = ToonMaterial("Airport_Concrete", color=(0.75, 0.86, 0.96), shadowColor=(0.23, 0.30, 0.52))
+        this.panel = ToonMaterial("Airport_Panel", color=(1.0, 0.86, 0.69), shadowColor=(0.48, 0.34, 0.48))
+        this.glass = ToonMaterial("AirportGlass", color=(0.37, 0.84, 1.0), alpha=0.86, shadowColor=(0.14, 0.37, 0.63))
+        this.window = ToonMaterial("AirportWindowFrame", color=(0.23, 0.43, 0.63), shadowColor=(0.07, 0.12, 0.25))
+        this.floor = ToonMaterial("AirportFloor", color=(0.73, 0.76, 0.88), shadowColor=(0.27, 0.30, 0.48))
+        this.roof = ToonMaterial("AirportRoof", color=(0.49, 0.62, 0.88), shadowColor=(0.21, 0.24, 0.44))
+        this.trim = ToonMaterial("Airport_Coral_Trim", color=(1.0, 0.46, 0.36), shadowColor=(0.50, 0.19, 0.28))
+
+    def CreatePierGlassPalette(this):
+        sky = ToonMaterial("Pier_Glass_Sky", color=(0.40, 0.86, 1.0), alpha=0.86, shadowColor=(0.14, 0.40, 0.69))
+        mint = ToonMaterial("Pier_Glass_Mint", color=(0.33, 0.97, 0.85), alpha=0.86, shadowColor=(0.10, 0.46, 0.53))
+        lilac = ToonMaterial("Pier_Glass_Lilac", color=(0.67, 0.71, 1.0), alpha=0.86, shadowColor=(0.33, 0.33, 0.69))
+        aqua = ToonMaterial("Pier_Glass_Aqua", color=(0.43, 0.93, 0.98), alpha=0.86, shadowColor=(0.16, 0.48, 0.66))
+        return (sky, mint, lilac, aqua)
 
 ##### This is abstract class... this class will be implemented later
 class CreateAirportStructure(ABC):
@@ -64,7 +72,7 @@ class CreateAirportStructure(ABC):
 class AirportBuilding(CreateAirportStructure):
     def __init__(this, name="Airport", location=(0,0,0), width=40.0):
         if (width < 4.0):
-            raise ValueError("The airport must be at least 4 meters wide.")
+            print("The airport is too short")
 
         super().__init__(name, location)
         this.width = width
@@ -72,6 +80,8 @@ class AirportBuilding(CreateAirportStructure):
         this.floorCount = 3
         this.glassFloorIndex = 1
         this.glassSides = (-1, 1)
+        this.glassPalette = ()
+        this.glassIndex = 0
         this.pierOpenings = []
         this.pierRoofHeight = 0.0
         this.piers = []
@@ -128,6 +138,14 @@ class AirportBuilding(CreateAirportStructure):
         this.rootObject.rotation_euler.z = math.radians(90)
         this.glassSides = (-1,)
         this.windowScale = 2.0
+        #### White walls and neutral gray toon shadows for the main terminal.
+        this.materials.panel.shadowColor = (0.42, 0.42, 0.42)
+        this.materials.panel.SetColor((0.96, 0.96, 0.96))
+        this.materials.concrete.shadowColor = (0.28, 0.28, 0.28)
+        this.materials.concrete.SetColor((0.75, 0.75, 0.75))
+        this.materials.floor.shadowColor = (0.25, 0.25, 0.25)
+        this.materials.floor.SetColor((0.64, 0.64, 0.64))
+        pierGlass = this.materials.CreatePierGlassPalette()
 
         for index in range(pierCount):
             pierY = index * spacing
@@ -135,6 +153,7 @@ class AirportBuilding(CreateAirportStructure):
 
             pier = AirportBuilding(name=f"Pier_{index + 1}", location=(-pierLength / 2, pierY, pierFloor), width=pierLength)
             pier.depth = pierWidth
+            pier.glassPalette = pierGlass
             pier.floorCount = 1
             pier.glassFloorIndex = 0
             pier.overhang = 0.0
@@ -307,7 +326,11 @@ class AirportBuilding(CreateAirportStructure):
         frameY = side * 0.025
 
         ### glass window
-        this.CreateBox("Glass", windowParent, (0,0,0), (width, 0.06, height), this.materials.glass)
+        glass = this.materials.glass
+        if (this.glassPalette):
+            glass = this.glassPalette[this.glassIndex]
+            this.glassIndex = (this.glassIndex + 1) % len(this.glassPalette)
+        this.CreateBox("Glass", windowParent, (0,0,0), (width, 0.06, height), glass)
 
         for dir in [-1, 1]: ###### Creating the top and bottom frames using loop
             frameZ = dir * (height/2 - frameSize/2) 
@@ -343,9 +366,9 @@ class AirportBuilding(CreateAirportStructure):
 
         #### The borders sit on top of the slab
         for side in (-1, 1):
-            this.CreateBox("RoofBorder", roofParent, (0, side * roofDepth / 2, borderZ),  (roofWidth, borderThickness, borderHeight), this.materials.panel)
+            this.CreateBox("RoofBorder", roofParent, (0, side * roofDepth / 2, borderZ),  (roofWidth, borderThickness, borderHeight), this.materials.trim)
 
         #### Fit the side borders between the front and back borders
         sideLength = roofDepth - borderThickness
         for side in (-1, 1):
-            this.CreateBox("RoofSideBorder", roofParent, (side * this.width / 2, 0, borderZ), (borderThickness, sideLength, borderHeight), this.materials.panel)
+            this.CreateBox("RoofSideBorder", roofParent, (side * this.width / 2, 0, borderZ), (borderThickness, sideLength, borderHeight), this.materials.trim)
